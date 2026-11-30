@@ -1,0 +1,24 @@
+# Environment variables
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+ENV/
+
+# Generated outputs
+output/*.png
+output/*.jpg
+output/*.jpeg
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

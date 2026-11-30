@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>每日投資快報</title>
+  <style>
+    /* TODO: 設計適合 Line / 社群分享的高解析度早報圖卡樣式 */
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 32px;
+    }
+    .card {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #1e293b;
+      border-radius: 16px;
+      padding: 28px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>每日 AI 投資快報</h1>
+    <p>{{ date | default("YYYY-MM-DD") }}</p>
+    <p>{{ market_summary | default("一句話市場總結預留槽位") }}</p>
+    <!-- TODO: 擴充各股漲跌幅、風險機會與趨勢摘要 Jinja2 迴圈 -->
+  </div>
+</body>
+</html>
