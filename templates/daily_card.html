@@ -3,31 +3,346 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>每日投資快報</title>
+  <title>每日 AI 投資快報</title>
   <style>
-    /* TODO: 設計適合 Line / 社群分享的高解析度早報圖卡樣式 */
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
-      background: #0f172a;
-      color: #f8fafc;
+    * {
+      box-sizing: border-box;
       margin: 0;
-      padding: 32px;
+      padding: 0;
     }
-    .card {
-      max-width: 720px;
-      margin: 0 auto;
-      background: #1e293b;
-      border-radius: 16px;
-      padding: 28px;
+
+    body {
+      font-family: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #060a14;
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .card-container {
+      width: 720px;
+      background: linear-gradient(160deg, #0b1120 0%, #111827 55%, #0f172a 100%);
+      padding: 32px 28px 24px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card-container::before {
+      content: "";
+      position: absolute;
+      top: -120px;
+      right: -100px;
+      width: 320px;
+      height: 320px;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.14) 0%, rgba(56, 189, 248, 0) 70%);
+      pointer-events: none;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 20px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      padding-bottom: 18px;
+    }
+
+    .brand-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+
+    .title {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      color: #f8fafc;
+    }
+
+    .header-meta {
+      text-align: right;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .date-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: #94a3b8;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Sentiment Badges (Taiwan convention: Red=Up/Bull, Green=Down/Bear) */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 11px;
+      border-radius: 999px;
+    }
+
+    .badge-bull {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+
+    .badge-bear {
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+    }
+
+    .badge-neutral {
+      background: rgba(245, 158, 11, 0.16);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+
+    /* Market Summary */
+    .summary-box {
+      background: rgba(30, 41, 59, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-left: 4px solid #38bdf8;
+      border-radius: 12px;
+      padding: 14px 18px;
+      margin-bottom: 22px;
+    }
+
+    .summary-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: #38bdf8;
+      margin-bottom: 6px;
+      letter-spacing: 0.5px;
+    }
+
+    .summary-text {
+      font-size: 16px;
+      line-height: 1.55;
+      color: #f1f5f9;
+      font-weight: 500;
+    }
+
+    /* Stock List */
+    .stock-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .stock-card {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+
+    .stock-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 12px;
+    }
+
+    .stock-identity {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .stock-symbol {
+      font-size: 19px;
+      font-weight: 800;
+      color: #f8fafc;
+      letter-spacing: 0.3px;
+    }
+
+    .stock-name {
+      font-size: 13px;
+      color: #94a3b8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 220px;
+    }
+
+    .stock-metrics {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .stock-price {
+      font-size: 17px;
+      font-weight: 700;
+      color: #f8fafc;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .currency {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-right: 3px;
+      font-weight: 600;
+    }
+
+    .chg-pill {
+      font-size: 13px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chg-up {
+      background: rgba(239, 68, 68, 0.2);
+      color: #f87171;
+    }
+
+    .chg-down {
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
+    }
+
+    .chg-flat {
+      background: rgba(148, 163, 184, 0.2);
+      color: #cbd5e1;
+    }
+
+    .stock-tags {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .trend-tag {
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: rgba(51, 65, 85, 0.7);
+      padding: 3px 10px;
+      border-radius: 6px;
+    }
+
+    .one-liner {
+      font-size: 14.5px;
+      line-height: 1.55;
+      color: #e2e8f0;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 32px;
+      color: #94a3b8;
+      font-size: 15px;
+    }
+
+    /* Footer */
+    .footer {
+      margin-top: 20px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: #64748b;
     }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h1>每日 AI 投資快報</h1>
-    <p>{{ date | default("YYYY-MM-DD") }}</p>
-    <p>{{ market_summary | default("一句話市場總結預留槽位") }}</p>
-    <!-- TODO: 擴充各股漲跌幅、風險機會與趨勢摘要 Jinja2 迴圈 -->
+  <div class="card-container" id="card-root">
+    <div class="header">
+      <div>
+        <span class="brand-tag">AI DAILY BRIEFING</span>
+        <h1 class="title">每日投資快報</h1>
+      </div>
+      <div class="header-meta">
+        <span class="date-text">{{ date | default("YYYY-MM-DD") }}</span>
+        {% set m_sent = market_sentiment | default("震盪觀望") %}
+        {% if "多" in m_sent %}
+          <span class="badge badge-bull">{{ m_sent }}</span>
+        {% elif "空" in m_sent %}
+          <span class="badge badge-bear">{{ m_sent }}</span>
+        {% else %}
+          <span class="badge badge-neutral">{{ m_sent }}</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="summary-box">
+      <div class="summary-label">今日市場總結</div>
+      <div class="summary-text">{{ market_summary | default("市場總結載入中") }}</div>
+    </div>
+
+    <div class="stock-list">
+      {% if stock_cards %}
+        {% for stock in stock_cards %}
+          <div class="stock-card">
+            <div class="stock-top">
+              <div class="stock-identity">
+                <span class="stock-symbol">{{ stock.symbol }}</span>
+                <span class="stock-name">{{ stock.name }}</span>
+              </div>
+              <div class="stock-metrics">
+                {% if stock.latest_price is not none %}
+                  <span class="stock-price">
+                    <span class="currency">{{ stock.currency }}</span>{{ "%.2f"|format(stock.latest_price) }}
+                  </span>
+                {% endif %}
+                {% if stock.daily_change_pct is not none %}
+                  {% if stock.daily_change_pct > 0 %}
+                    <span class="chg-pill chg-up">▲ +{{ "%.2f"|format(stock.daily_change_pct) }}%</span>
+                  {% elif stock.daily_change_pct < 0 %}
+                    <span class="chg-pill chg-down">▼ {{ "%.2f"|format(stock.daily_change_pct) }}%</span>
+                  {% else %}
+                    <span class="chg-pill chg-flat">0.00%</span>
+                  {% endif %}
+                {% endif %}
+              </div>
+            </div>
+
+            <div class="stock-tags">
+              {% if stock.sentiment == "偏多" %}
+                <span class="badge badge-bull">偏多</span>
+              {% elif stock.sentiment == "偏空" %}
+                <span class="badge badge-bear">偏空</span>
+              {% else %}
+                <span class="badge badge-neutral">{{ stock.sentiment }}</span>
+              {% endif %}
+              <span class="trend-tag">{{ stock.trend_tag }}</span>
+            </div>
+
+            <div class="one-liner">{{ stock.one_liner }}</div>
+          </div>
+        {% endfor %}
+      {% else %}
+        <div class="empty-state">今日無個股摘要資料</div>
+      {% endif %}
+    </div>
+
+    <div class="footer">
+      <span>Powered by LangGraph × Groq (GPT-OSS)</span>
+      <span>僅供投資研究參考，非買賣建議</span>
+    </div>
   </div>
 </body>
 </html>

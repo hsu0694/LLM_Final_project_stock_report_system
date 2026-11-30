@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
+from playwright.sync_api import sync_playwright
 
 from src.state import AgentState, DailyCardSchema, StockAnalysisSchema
 from src.tools import fetch_stock_bundle
@@ -183,5 +186,33 @@ def chief_editor_node(state: AgentState) -> dict[str, Any]:
 
 def card_generator_node(state: AgentState) -> dict[str, Any]:
     """Render templates/daily_card.html with Jinja2 and export PNG via Playwright."""
-    # TODO (Step 4): 實作 Jinja2 注入與 Playwright 截圖輸出邏輯
-    return {"card_image_path": ""}
+    card_payload = state.get("card_payload", {})
+    project_root = Path(__file__).resolve().parent.parent
+    templates_dir = project_root / "templates"
+    output_dir = project_root / "output"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    env = Environment(
+        loader=FileSystemLoader(str(templates_dir)),
+        autoescape=select_autoescape(["html", "xml"]),
+    )
+    template = env.get_template("daily_card.html")
+    html_content = template.render(**card_payload)
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    output_path = output_dir / f"daily_briefing_{timestamp}.png"
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(
+                viewport={"width": 760, "height": 900},
+                device_scale_factor=2,
+            )
+            page.set_content(html_content, wait_until="load")
+            card_locator = page.locator("#card-root")
+            card_locator.screenshot(path=str(output_path))
+        finally:
+            browser.close()
+
+    return {"card_image_path": str(output_path)}
