@@ -1,5 +1,9 @@
 """Assemble and compile the LangGraph StateGraph workflow."""
 
+from __future__ import annotations
+
+import os
+
 from langgraph.graph import END, START, StateGraph
 
 from src.nodes import (
@@ -30,5 +34,23 @@ def build_graph():
 
 
 if __name__ == "__main__":
+    import json
+
     app_graph = build_graph()
-    print("LangGraph compiled successfully:", app_graph)
+    print("LangGraph compiled successfully.")
+
+    if not os.getenv("GROQ_API_KEY"):
+        print("[Info] GROQ_API_KEY 未設定，略過端到端工作流實測。")
+    else:
+        initial_state: AgentState = {
+            "tickers": ["2330.TW", "NVDA"],
+            "raw_market_data": {},
+            "analyst_reports": [],
+            "card_payload": {},
+            "card_image_path": "",
+        }
+        result = app_graph.invoke(initial_state)
+        print("\n=== Analyst Reports ===")
+        print(json.dumps(result["analyst_reports"], ensure_ascii=False, indent=2))
+        print("\n=== Chief Editor Card Payload ===")
+        print(json.dumps(result["card_payload"], ensure_ascii=False, indent=2))

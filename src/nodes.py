@@ -1,8 +1,32 @@
 """LangGraph node implementations: Collector, Analyst, Editor, and CardGenerator."""
 
+from __future__ import annotations
+
+import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
+from typing import Any
+
+from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 
-from src.state import AgentState
+from src.state import AgentState, DailyCardSchema, StockAnalysisSchema
+from src.tools import fetch_stock_bundle
+
+load_dotenv()
+
+ANALYST_SYSTEM_PROMPT = """你是一位專業的台美股投資分析師。請根據提供的即時股價、技術指標（5MA、20MA、RSI、量能變化）、估值數據（P/E、52週高低點）與近期財經新聞，產出客觀、精準、直擊重點的繁體中文個股分析。
+要求：
+1. 所有內容必須基於提供的數據與新聞事實，不可捏造數字。
+2. 機會與風險各條列 2-3 點，簡潔具體。
+3. 短/中/長期趨勢分析請各控制在 60-100 字內，避免空泛套話。"""
+
+EDITOR_SYSTEM_PROMPT = """你是一位財經早報的總編輯，擅長將分析師報告濃縮成適合手機圖卡閱讀的極簡文案。
+要求：
+1. 全程使用繁體中文。
+2. 嚴格遵守各欄位字數限制：market_summary 限 30-45 字、one_liner 限 25-35 字、trend_tag 限 12 字內（例如：站上5MA・量增偏強）。
+3. stock_cards 中的 latest_price、daily_change_pct、currency 必須與原始市場數據一致，不可更改數字。"""
 
 
 def _get_analyst_llm() -> ChatGroq:
@@ -10,6 +34,7 @@ def _get_analyst_llm() -> ChatGroq:
     return ChatGroq(
         model="openai/gpt-oss-120b",
         reasoning_format="parsed",
+        temperature=0.2,
     )
 
 
@@ -18,28 +43,145 @@ def _get_editor_llm() -> ChatGroq:
     return ChatGroq(
         model="openai/gpt-oss-20b",
         reasoning_format="parsed",
+        temperature=0.2,
     )
 
 
-def data_collector_node(state: AgentState) -> dict:
+def data_collector_node(state: AgentState) -> dict[str, Any]:
     """Collect real-time stock data and news in parallel."""
-    # TODO: 實作平行呼叫 yfinance 與 Tavily 的邏輯
-    raise NotImplementedError("data_collector_node is not implemented yet.")
+    tickers = [t.strip().upper() for t in state.get("tickers", []) if t.strip()]
+    raw_market_data: dict[str, Any] = {}
+
+    if not tickers:
+        return {"raw_market_data": raw_market_data}
+
+    max_workers = min(6, len(tickers))
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_symbol = {
+            executor.submit(fetch_stock_bundle, symbol): symbol for symbol in tickers
+        }
+        for future in as_completed(future_to_symbol):
+            symbol = future_to_symbol[future]
+            try:
+                raw_market_data[symbol] = future.result()
+            except Exception as exc:
+                raw_market_data[symbol] = {
+                    "market_data": {"symbol": symbol, "error": str(exc)},
+                    "news": [],
+                }
+
+    # Preserve input ticker order
+    ordered_data = {sym: raw_market_data[sym] for sym in tickers if sym in raw_market_data}
+    return {"raw_market_data": ordered_data}
 
 
-def financial_analyst_node(state: AgentState) -> dict:
+def _analyze_single_stock(symbol: str, bundle: dict[str, Any]) -> dict[str, Any] | None:
+    """Run structured analysis for a single stock using financial_analyst LLM."""
+    market_data = bundle.get("market_data", {})
+    if market_data.get("error"):
+        return None
+
+    news = bundle.get("news", [])
+    structured_llm = _get_analyst_llm().with_structured_output(StockAnalysisSchema)
+
+    user_prompt = (
+        f"請分析以下股票：\n"
+        f"股票代號：{symbol}\n"
+        f"市場數據：\n{json.dumps(market_data, ensure_ascii=False, indent=2)}\n\n"
+        f"近期新聞：\n{json.dumps(news, ensure_ascii=False, indent=2)}"
+    )
+
+    result: StockAnalysisSchema = structured_llm.invoke(
+        [
+            SystemMessage(content=ANALYST_SYSTEM_PROMPT),
+            HumanMessage(content=user_prompt),
+        ]
+    )
+    return result.model_dump()
+
+
+def financial_analyst_node(state: AgentState) -> dict[str, Any]:
     """Analyze risks, opportunities, and short/mid/long-term trends per stock."""
-    # TODO: 使用 _get_analyst_llm().with_structured_output(...) 實作分析邏輯
-    raise NotImplementedError("financial_analyst_node is not implemented yet.")
+    raw_market_data = state.get("raw_market_data", {})
+    valid_symbols = [
+        sym
+        for sym, bundle in raw_market_data.items()
+        if not bundle.get("market_data", {}).get("error")
+    ]
+
+    if not valid_symbols:
+        return {"analyst_reports": []}
+
+    results_map: dict[str, dict[str, Any]] = {}
+    max_workers = min(4, len(valid_symbols))
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_sym = {
+            executor.submit(_analyze_single_stock, sym, raw_market_data[sym]): sym
+            for sym in valid_symbols
+        }
+        for future in as_completed(future_to_sym):
+            sym = future_to_sym[future]
+            try:
+                report = future.result()
+                if report is not None:
+                    results_map[sym] = report
+            except Exception as exc:
+                results_map[sym] = {
+                    "symbol": sym,
+                    "name": raw_market_data[sym].get("market_data", {}).get("name", sym),
+                    "error": f"Analyst LLM failed: {exc}",
+                }
+
+    ordered_reports = [results_map[sym] for sym in valid_symbols if sym in results_map]
+    return {"analyst_reports": ordered_reports}
 
 
-def chief_editor_node(state: AgentState) -> dict:
+def chief_editor_node(state: AgentState) -> dict[str, Any]:
     """Distill one-line market summary and concise card copy in strict JSON."""
-    # TODO: 使用 _get_editor_llm().with_structured_output(...) 實作總編輯精簡邏輯
-    raise NotImplementedError("chief_editor_node is not implemented yet.")
+    analyst_reports = state.get("analyst_reports", [])
+    raw_market_data = state.get("raw_market_data", {})
+    today_str = datetime.now().strftime("%Y-%m-%d")
+
+    valid_reports = [r for r in analyst_reports if not r.get("error")]
+    if not valid_reports:
+        return {
+            "card_payload": DailyCardSchema(
+                date=today_str,
+                market_sentiment="震盪觀望",
+                market_summary="今日無有效個股數據可生成分析，請確認股票代號後重試。",
+                stock_cards=[],
+            ).model_dump()
+        }
+
+    price_snapshot = {
+        sym: {
+            "name": bundle.get("market_data", {}).get("name", sym),
+            "currency": bundle.get("market_data", {}).get("currency", "USD"),
+            "latest_price": bundle.get("market_data", {}).get("latest_price"),
+            "daily_change_pct": bundle.get("market_data", {}).get("daily_change_pct"),
+        }
+        for sym, bundle in raw_market_data.items()
+        if not bundle.get("market_data", {}).get("error")
+    }
+
+    structured_llm = _get_editor_llm().with_structured_output(DailyCardSchema)
+    user_prompt = (
+        f"今日日期：{today_str}\n\n"
+        f"原始股價快照（請精確沿用價格、漲跌幅與幣別）：\n"
+        f"{json.dumps(price_snapshot, ensure_ascii=False, indent=2)}\n\n"
+        f"分析師報告：\n{json.dumps(valid_reports, ensure_ascii=False, indent=2)}"
+    )
+
+    result: DailyCardSchema = structured_llm.invoke(
+        [
+            SystemMessage(content=EDITOR_SYSTEM_PROMPT),
+            HumanMessage(content=user_prompt),
+        ]
+    )
+    return {"card_payload": result.model_dump()}
 
 
-def card_generator_node(state: AgentState) -> dict:
+def card_generator_node(state: AgentState) -> dict[str, Any]:
     """Render templates/daily_card.html with Jinja2 and export PNG via Playwright."""
-    # TODO: 實作 Jinja2 注入與 Playwright 截圖輸出邏輯
-    raise NotImplementedError("card_generator_node is not implemented yet.")
+    # TODO (Step 4): 實作 Jinja2 注入與 Playwright 截圖輸出邏輯
+    return {"card_image_path": ""}
