@@ -55,7 +55,7 @@
    # 編輯 .env 填入你的 GROQ_API_KEY 與 TAVILY_API_KEY
    ```
 
-4. **獨立測試與啟動（開發完成後）**
+4. **獨立測試與啟動**
    ```bash
    python -m src.tools     # 測試台美股與新聞資料抓取
    python -m src.graph     # 測試 LangGraph 工作流
