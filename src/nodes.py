@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import json
+import shutil
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from dotenv import load_dotenv
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 from playwright.sync_api import sync_playwright
+from pydantic import BaseModel
 
 from src.state import AgentState, DailyCardSchema, StockAnalysisSchema
 from src.tools import fetch_stock_bundle
+
+SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
 load_dotenv()
 
@@ -48,6 +52,47 @@ def _get_editor_llm() -> ChatGroq:
         reasoning_format="parsed",
         temperature=0.2,
     )
+
+
+def _invoke_structured(
+    llm: ChatGroq,
+    schema: type[SchemaT],
+    system_prompt: str,
+    user_prompt: str,
+) -> SchemaT:
+    """Invoke ChatGroq with structured output, falling back across Groq JSON modes."""
+    last_exc: Exception | None = None
+    messages = [
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=user_prompt),
+    ]
+
+    for method in ("json_schema", "function_calling"):
+        try:
+            structured = llm.with_structured_output(schema, method=method)
+            res = structured.invoke(messages)
+            return res if isinstance(res, schema) else schema.model_validate(res)
+        except Exception as exc:
+            last_exc = exc
+
+    # Final fallback: json_mode with explicit JSON schema in system prompt
+    schema_json = json.dumps(schema.model_json_schema(), ensure_ascii=False)
+    json_messages = [
+        SystemMessage(
+            content=(
+                f"{system_prompt}\n\n"
+                "請務必僅輸出符合以下 JSON Schema 的純 JSON 物件：\n"
+                f"{schema_json}"
+            )
+        ),
+        HumanMessage(content=user_prompt),
+    ]
+    try:
+        structured = llm.with_structured_output(schema, method="json_mode")
+        res = structured.invoke(json_messages)
+        return res if isinstance(res, schema) else schema.model_validate(res)
+    except Exception as exc:
+        raise exc from last_exc
 
 
 def data_collector_node(state: AgentState) -> dict[str, Any]:
@@ -85,8 +130,6 @@ def _analyze_single_stock(symbol: str, bundle: dict[str, Any]) -> dict[str, Any]
         return None
 
     news = bundle.get("news", [])
-    structured_llm = _get_analyst_llm().with_structured_output(StockAnalysisSchema)
-
     user_prompt = (
         f"請分析以下股票：\n"
         f"股票代號：{symbol}\n"
@@ -94,11 +137,11 @@ def _analyze_single_stock(symbol: str, bundle: dict[str, Any]) -> dict[str, Any]
         f"近期新聞：\n{json.dumps(news, ensure_ascii=False, indent=2)}"
     )
 
-    result: StockAnalysisSchema = structured_llm.invoke(
-        [
-            SystemMessage(content=ANALYST_SYSTEM_PROMPT),
-            HumanMessage(content=user_prompt),
-        ]
+    result = _invoke_structured(
+        _get_analyst_llm(),
+        StockAnalysisSchema,
+        ANALYST_SYSTEM_PROMPT,
+        user_prompt,
     )
     return result.model_dump()
 
@@ -167,7 +210,6 @@ def chief_editor_node(state: AgentState) -> dict[str, Any]:
         if not bundle.get("market_data", {}).get("error")
     }
 
-    structured_llm = _get_editor_llm().with_structured_output(DailyCardSchema)
     user_prompt = (
         f"今日日期：{today_str}\n\n"
         f"原始股價快照（請精確沿用價格、漲跌幅與幣別）：\n"
@@ -175,11 +217,11 @@ def chief_editor_node(state: AgentState) -> dict[str, Any]:
         f"分析師報告：\n{json.dumps(valid_reports, ensure_ascii=False, indent=2)}"
     )
 
-    result: DailyCardSchema = structured_llm.invoke(
-        [
-            SystemMessage(content=EDITOR_SYSTEM_PROMPT),
-            HumanMessage(content=user_prompt),
-        ]
+    result = _invoke_structured(
+        _get_editor_llm(),
+        DailyCardSchema,
+        EDITOR_SYSTEM_PROMPT,
+        user_prompt,
     )
     return {"card_payload": result.model_dump()}
 
@@ -203,7 +245,13 @@ def card_generator_node(state: AgentState) -> dict[str, Any]:
     output_path = output_dir / f"daily_briefing_{timestamp}.png"
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        try:
+            browser = p.chromium.launch(headless=True)
+        except Exception:
+            system_chromium = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
+            if not system_chromium:
+                raise
+            browser = p.chromium.launch(headless=True, executable_path=system_chromium)
         try:
             page = browser.new_page(
                 viewport={"width": 760, "height": 900},

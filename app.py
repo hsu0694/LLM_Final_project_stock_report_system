@@ -17,6 +17,14 @@ from src.state import AgentState
 
 load_dotenv()
 
+# Sync Streamlit Cloud Secrets into environment variables when deployed
+try:
+    for _secret_key in ("GROQ_API_KEY", "TAVILY_API_KEY"):
+        if _secret_key not in os.environ and _secret_key in st.secrets:
+            os.environ[_secret_key] = str(st.secrets[_secret_key])
+except Exception:
+    pass
+
 st.set_page_config(
     page_title="AI Pulse Briefing｜個人化投資早報",
     page_icon="📈",
@@ -52,41 +60,54 @@ footer {visibility: hidden;}
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0.9rem 1.4rem;
-    background: linear-gradient(135deg, rgba(17, 24, 39, 0.92), rgba(15, 23, 42, 0.96));
-    border: 1px solid rgba(56, 189, 248, 0.22);
-    border-radius: 16px;
-    margin-bottom: 1.25rem;
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    padding: 1.05rem 1.6rem;
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(17, 24, 39, 0.98));
+    border: 1px solid rgba(56, 189, 248, 0.24);
+    border-top: 1px solid rgba(125, 211, 252, 0.35);
+    border-radius: 18px;
+    margin-bottom: 1.35rem;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .brand-left {
     display: flex;
     align-items: center;
-    gap: 0.85rem;
+    gap: 1rem;
 }
 .brand-logo {
-    width: 40px;
-    height: 40px;
-    border-radius: 10px;
-    background: linear-gradient(135deg, #0284c7, #38bdf8);
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #0ea5e9 0%, #38bdf8 50%, #818cf8 100%);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 1.25rem;
+    font-size: 1.3rem;
     font-weight: 800;
-    color: #0b1120;
+    color: #070b14;
+    box-shadow: 0 4px 16px rgba(56, 189, 248, 0.35);
+}
+.brand-eyebrow {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 2.2px;
+    text-transform: uppercase;
+    color: #38bdf8;
+    margin: 0 0 0.15rem 0;
 }
 .brand-title {
-    font-size: 1.2rem;
+    font-size: 1.42rem;
     font-weight: 800;
-    color: #f8fafc;
-    letter-spacing: 0.3px;
+    letter-spacing: 0.6px;
     margin: 0;
+    background: linear-gradient(90deg, #ffffff 0%, #e0f2fe 55%, #7dd3fc 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
 }
-.brand-sub {
-    font-size: 0.78rem;
-    color: #94a3b8;
-    margin: 0;
+.brand-divider {
+    color: rgba(148, 163, 184, 0.45);
+    font-weight: 400;
+    margin: 0 0.45rem;
+    -webkit-text-fill-color: rgba(148, 163, 184, 0.45);
 }
 .nav-badges {
     display: flex;
@@ -318,6 +339,118 @@ footer {visibility: hidden;}
     line-height: 1.55;
 }
 
+/* Cute Multi-Agent Live Animation */
+@keyframes agentBounce {
+    0%, 100% { transform: translateY(0px) rotate(0deg); }
+    35% { transform: translateY(-7px) rotate(-3deg); }
+    70% { transform: translateY(-3px) rotate(3deg); }
+}
+@keyframes cardGlow {
+    0%, 100% { box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45), 0 8px 24px rgba(56, 189, 248, 0.14); }
+    50% { box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.8), 0 10px 30px rgba(56, 189, 248, 0.28); }
+}
+@keyframes dotPulse {
+    0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+    40% { opacity: 1; transform: scale(1.15); }
+}
+
+.agent-stage {
+    background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(17, 24, 39, 0.95));
+    border: 1px solid rgba(56, 189, 248, 0.26);
+    border-radius: 16px;
+    padding: 1.15rem 1.25rem;
+    margin-bottom: 1.2rem;
+}
+.agent-stage-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.9rem;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #f8fafc;
+}
+.agent-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.8rem;
+}
+@media (max-width: 900px) {
+    .agent-grid { grid-template-columns: repeat(2, 1fr); }
+}
+.agent-card {
+    border-radius: 14px;
+    padding: 0.9rem 0.85rem;
+    text-align: center;
+    transition: all 0.25s ease;
+    position: relative;
+}
+.agent-pending {
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px dashed rgba(148, 163, 184, 0.22);
+    opacity: 0.58;
+}
+.agent-working {
+    background: linear-gradient(160deg, rgba(14, 116, 144, 0.22), rgba(30, 41, 59, 0.92));
+    border: 1px solid rgba(56, 189, 248, 0.65);
+    animation: cardGlow 1.6s ease-in-out infinite;
+}
+.agent-done {
+    background: linear-gradient(160deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.9));
+    border: 1px solid rgba(16, 185, 129, 0.45);
+}
+.agent-avatar {
+    font-size: 2.15rem;
+    line-height: 1.2;
+    margin-bottom: 0.35rem;
+    display: inline-block;
+}
+.agent-working .agent-avatar {
+    animation: agentBounce 1.1s ease-in-out infinite;
+}
+.agent-role {
+    font-size: 0.9rem;
+    font-weight: 800;
+    color: #f8fafc;
+    margin-bottom: 0.15rem;
+}
+.agent-model {
+    font-size: 0.72rem;
+    color: #94a3b8;
+    margin-bottom: 0.5rem;
+}
+.agent-bubble {
+    font-size: 0.78rem;
+    line-height: 1.4;
+    padding: 0.35rem 0.55rem;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.75);
+    color: #cbd5e1;
+    min-height: 2.3rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+.agent-working .agent-bubble {
+    color: #7dd3fc;
+    background: rgba(2, 132, 199, 0.18);
+}
+.agent-done .agent-bubble {
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, 0.15);
+}
+.dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #38bdf8;
+    display: inline-block;
+    animation: dotPulse 1.2s infinite ease-in-out;
+}
+.dot:nth-child(2) { animation-delay: 0.2s; }
+.dot:nth-child(3) { animation-delay: 0.4s; }
+
 /* Footer */
 .app-footer {
     margin-top: 2.5rem;
@@ -368,6 +501,68 @@ def _sentiment_class(sentiment: str) -> str:
     if "空" in sentiment:
         return "tag-down"
     return "tag-neutral"
+
+
+def _clean_html(raw: str) -> str:
+    """Strip leading indentation so Streamlit Markdown never treats HTML as a code block."""
+    return "\n".join(line.strip() for line in raw.splitlines() if line.strip())
+
+
+def _render_agent_stage(
+    statuses: dict[str, str],
+    notes: dict[str, str],
+    tickers: list[str],
+) -> str:
+    """Build cute animated HTML showing the 4 AI agents working in sequence."""
+    agents = [
+        ("data_collector", "🕵️‍♂️", "情報小偵探", "yfinance × Tavily"),
+        ("financial_analyst", "🧠", "分析小博士", "GPT-OSS 120B"),
+        ("chief_editor", "✍️", "總編小記者", "GPT-OSS 20B"),
+        ("card_generator", "🎨", "繪圖小畫家", "Jinja2 × Playwright"),
+    ]
+    done_count = sum(1 for key, *_ in agents if statuses.get(key) == "done")
+    cards_html = []
+    for key, avatar, role, model in agents:
+        st_state = statuses.get(key, "pending")
+        note = html.escape(notes.get(key, ""))
+        if st_state == "working":
+            cls = "agent-card agent-working"
+            bubble = (
+                f'<span>{note}</span>'
+                '<span class="dot"></span><span class="dot"></span><span class="dot"></span>'
+            )
+        elif st_state == "done":
+            cls = "agent-card agent-done"
+            bubble = f"✅ {note}"
+        else:
+            cls = "agent-card agent-pending"
+            bubble = f"⏳ {note or '排隊待命中...'}"
+
+        cards_html.append(
+            f"""
+            <div class="{cls}">
+              <div class="agent-avatar">{avatar}</div>
+              <div class="agent-role">{role}</div>
+              <div class="agent-model">{model}</div>
+              <div class="agent-bubble">{bubble}</div>
+            </div>
+            """
+        )
+
+    ticker_preview = html.escape(", ".join(tickers))
+    return _clean_html(
+        f"""
+        <div class="agent-stage">
+          <div class="agent-stage-title">
+            <span>🤖 AI 小隊出動中｜目標：{ticker_preview}</span>
+            <span style="color:#38bdf8;font-size:0.82rem;">進度 {done_count} / 4</span>
+          </div>
+          <div class="agent-grid">
+            {"".join(cards_html)}
+          </div>
+        </div>
+        """
+    )
 
 
 def _build_share_text(card_payload: dict[str, Any]) -> str:
@@ -472,7 +667,7 @@ def _render_stock_report_card(report: dict[str, Any], market_info: dict[str, Any
       </div>
     </div>
     """
-    st.markdown(card_html, unsafe_allow_html=True)
+    st.markdown(_clean_html(card_html), unsafe_allow_html=True)
 
 
 # Session state defaults
@@ -490,21 +685,23 @@ status_pill = (
 
 # Top Commercial Navbar
 st.markdown(
-    f"""
-    <div class="top-navbar">
-      <div class="brand-left">
-        <div class="brand-logo">AI</div>
-        <div>
-          <p class="brand-title">AI Pulse Briefing｜個人化投資早報</p>
-          <p class="brand-sub">LangGraph Multi-Agent × Groq GPT-OSS (120B / 20B) × yfinance &amp; Tavily</p>
+    _clean_html(
+        f"""
+        <div class="top-navbar">
+          <div class="brand-left">
+            <div class="brand-logo">✦</div>
+            <div>
+              <p class="brand-eyebrow">INTELLIGENT MARKET BRIEFING</p>
+              <p class="brand-title">AI Pulse<span class="brand-divider">|</span>個人化投資早報</p>
+            </div>
+          </div>
+          <div class="nav-badges">
+            <span class="pill-badge">台股紅漲綠跌</span>
+            {status_pill}
+          </div>
         </div>
-      </div>
-      <div class="nav-badges">
-        <span class="pill-badge">台股紅漲綠跌</span>
-        {status_pill}
-      </div>
-    </div>
-    """,
+        """
+    ),
     unsafe_allow_html=True,
 )
 
@@ -554,31 +751,78 @@ with st.container(border=True):
     with btn_col:
         generate_btn = st.button("🚀 生成今日投資早報", type="primary", use_container_width=True)
 
-# Execution workflow
+# Execution workflow with live animated Agent stage
 if generate_btn:
     tickers = _parse_tickers(tickers_input)
     if not tickers:
         st.error("請至少輸入一個有效的股票代號。")
     elif not has_groq:
-        st.error("找不到 `GROQ_API_KEY`，請先於 `.env` 設定後重試。")
+        st.error("找不到 `GROQ_API_KEY`，請先於 `.env` 或雲端 Secrets 設定後重試。")
     else:
-        with st.status("正在執行 Multi-Agent 投資早報工作流...", expanded=True) as status:
-            st.write(f"📊 目標股票池：{', '.join(tickers)}")
-            st.write("⏳ 1. 平行抓取即時股價、技術指標與今日財經新聞...")
-            st.write("🧠 2. AI 投資分析師 (`openai/gpt-oss-120b`) 深度研判中...")
-            st.write("✍️ 3. 總編輯 (`openai/gpt-oss-20b`) 提煉精簡文案與渲染高解析圖卡...")
+        stage_placeholder = st.empty()
+        agent_statuses = {
+            "data_collector": "working",
+            "financial_analyst": "pending",
+            "chief_editor": "pending",
+            "card_generator": "pending",
+        }
+        agent_notes = {
+            "data_collector": f"正在抓取 {len(tickers)} 檔行情與新聞",
+            "financial_analyst": "準備深度研判風險與趨勢",
+            "chief_editor": "準備提煉早報精簡文案",
+            "card_generator": "準備繪製高解析早報圖卡",
+        }
+        stage_placeholder.markdown(
+            _render_agent_stage(agent_statuses, agent_notes, tickers),
+            unsafe_allow_html=True,
+        )
 
-            initial_state: AgentState = {
-                "tickers": tickers,
-                "raw_market_data": {},
-                "analyst_reports": [],
-                "card_payload": {},
-                "card_image_path": "",
-            }
-            graph = get_compiled_graph()
-            st.session_state["briefing_result"] = graph.invoke(initial_state)
-            st.session_state["generated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            status.update(label="✅ 今日投資早報生成完成！", state="complete", expanded=False)
+        accumulated_state: AgentState = {
+            "tickers": tickers,
+            "raw_market_data": {},
+            "analyst_reports": [],
+            "card_payload": {},
+            "card_image_path": "",
+        }
+        graph = get_compiled_graph()
+
+        for event in graph.stream(accumulated_state, stream_mode="updates"):
+            for node_name, node_output in event.items():
+                if isinstance(node_output, dict):
+                    accumulated_state.update(node_output)
+
+                if node_name == "data_collector":
+                    valid_cnt = sum(
+                        1
+                        for b in accumulated_state["raw_market_data"].values()
+                        if not b.get("market_data", {}).get("error")
+                    )
+                    agent_statuses["data_collector"] = "done"
+                    agent_notes["data_collector"] = f"已蒐集 {valid_cnt} 檔有效數據"
+                    agent_statuses["financial_analyst"] = "working"
+                    agent_notes["financial_analyst"] = "分析師研判風險與趨勢中"
+                elif node_name == "financial_analyst":
+                    rep_cnt = len(accumulated_state["analyst_reports"])
+                    agent_statuses["financial_analyst"] = "done"
+                    agent_notes["financial_analyst"] = f"完成 {rep_cnt} 檔深度報告"
+                    agent_statuses["chief_editor"] = "working"
+                    agent_notes["chief_editor"] = "總編輯濃縮圖卡文案中"
+                elif node_name == "chief_editor":
+                    agent_statuses["chief_editor"] = "done"
+                    agent_notes["chief_editor"] = "早報文案定稿完成"
+                    agent_statuses["card_generator"] = "working"
+                    agent_notes["card_generator"] = "小畫家渲染高解析 PNG 中"
+                elif node_name == "card_generator":
+                    agent_statuses["card_generator"] = "done"
+                    agent_notes["card_generator"] = "投資早報圖卡繪製完成！"
+
+                stage_placeholder.markdown(
+                    _render_agent_stage(agent_statuses, agent_notes, tickers),
+                    unsafe_allow_html=True,
+                )
+
+        st.session_state["briefing_result"] = accumulated_state
+        st.session_state["generated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 result = st.session_state.get("briefing_result")
 
@@ -627,15 +871,17 @@ if result:
             m_sent = str(card_payload.get("market_sentiment", ""))
             m_cls = _sentiment_class(m_sent)
             st.markdown(
-                f"""
-                <div class="summary-banner">
-                  <div class="summary-header">
-                    <span class="summary-date">📅 {html.escape(str(card_payload.get('date', '')))}｜更新於 {html.escape(generated_at)}</span>
-                    <span class="{m_cls}">{html.escape(m_sent)}</span>
-                  </div>
-                  <div class="summary-body">{html.escape(str(card_payload.get('market_summary', '')))}</div>
-                </div>
-                """,
+                _clean_html(
+                    f"""
+                    <div class="summary-banner">
+                      <div class="summary-header">
+                        <span class="summary-date">📅 {html.escape(str(card_payload.get('date', '')))}｜更新於 {html.escape(generated_at)}</span>
+                        <span class="{m_cls}">{html.escape(m_sent)}</span>
+                      </div>
+                      <div class="summary-body">{html.escape(str(card_payload.get('market_summary', '')))}</div>
+                    </div>
+                    """
+                ),
                 unsafe_allow_html=True,
             )
 
